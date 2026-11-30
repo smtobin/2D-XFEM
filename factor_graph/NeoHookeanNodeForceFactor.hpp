@@ -1,8 +1,10 @@
 #pragma once
 
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include "mesh.hpp"
+
+#include <unordered_map>
 
 class NeoHookeanNodeForceFactor : public gtsam::NoiseModelFactor
 {
@@ -15,12 +17,16 @@ private:
      */
     const Mesh* _mesh;
 
+    /** A key -> key index map. Useful for putting the Jacobian blocks in the right place. */
+    std::unordered_map<unsigned, unsigned> _key_to_index;
+
     
 
 public:
-    NeoHookeanFactor(
+    NeoHookeanNodeForceFactor(
         const gtsam::SharedNoiseModel& noise_model,
         const std::vector<gtsam::Key>& keys,
+        unsigned n_idx,
         const Mesh* mesh
     );
 

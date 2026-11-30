@@ -72,7 +72,7 @@ struct Jacobian2
     gtsam::Key v1;
     gtsam::Key v2;
     Mat2r J;
-}
+};
 
 /** Struct for returning internal force and force Jacobians wrt adjacent nodes. */
 struct ForceAndJacobians
@@ -126,13 +126,13 @@ public:
     Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real mu);
 
     /** Assembles global stiffness matrix */
-    MatXr assembleStiffnessMatrix() const;
+    MatXr assembleStiffnessMatrix(const gtsam::Values& values) const;
 
     /** Assembles global internal force vector */
-    VecXr assembleInternalForces() const;
+    VecXr assembleInternalForces(const gtsam::Values& values) const;
 
     /** Computes internal force for a given node. */
-    ForceAndJacobians nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values);
+    ForceAndJacobians nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values) const;
 
     /** Adds a cut to the mesh.
      * Assumes all boundary conditions have been already assigned.
@@ -140,10 +140,10 @@ public:
     void addCut(const Cut& cut);
 
     /** Prescribes a displacement boundary condition. */
-    void setNodePosition(unsigned n_idx, const Vec2r& p) { nodes[n_idx] = p; nodes_w_displacement_BCs.insert(n_idx); }
+    void setNodePosition(unsigned n_idx, const Vec2r& p) { _nodes[n_idx] = p; _nodes_w_displacement_BCs.insert(n_idx); }
 
     /** Prescribes a node to be fixed (i.e. zero displacement) */
-    void setNodeFixed(unsigned n_idx) { nodes_w_displacement_BCs.insert(n_idx); }
+    void setNodeFixed(unsigned n_idx) { _nodes_w_displacement_BCs.insert(n_idx); }
 
 private:
     void _createElement(unsigned n1, unsigned n2, unsigned n3);
@@ -153,7 +153,7 @@ private:
     /** Helper function for determining element fragments that affect the specified node.
      * Returns a fragment of the specified element involves the specified node.
      */
-    std::optional<TriangleElementFragment> _elementFragmentWithNode(unsigned n_idx, unsigned e_idx) const;
+    std::optional<TriangleElementFragment> _elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const;
 
     /** Helper funciton that computes internal force for an element fragment */
     Vec6r _elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const;

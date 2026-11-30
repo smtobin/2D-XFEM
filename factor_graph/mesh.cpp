@@ -1,5 +1,7 @@
 #include "mesh.hpp"
 
+#include <gtsam/inference/Symbol.h>
+
 #include <unordered_map>
 
 Mesh::Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real mu)
@@ -25,7 +27,7 @@ Mesh::Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real m
     }
 
     // save initial mesh state
-    initial_nodes = nodes;
+    _initial_nodes = _nodes;
 
     // create elements for square mesh
     // iterate through the grid and create two triangles per square
@@ -60,8 +62,8 @@ void Mesh::_createElement(unsigned n1, unsigned n2, unsigned n3)
     
     // compute the undeformed edge matrix for future deformation gradient computation
     Mat2r Dm;
-    Dm.col(0) = nodes[n2] - nodes[n1];
-    Dm.col(1) = nodes[n3] - nodes[n1];
+    Dm.col(0) = _nodes[n2] - _nodes[n1];
+    Dm.col(1) = _nodes[n3] - _nodes[n1];
     new_elem.Dm_inv = Dm.inverse();
 
     // element undeformed area
@@ -81,12 +83,12 @@ void Mesh::_createElement(unsigned n1, unsigned n2, unsigned n3)
 
 void Mesh::_createEdgesList()
 {
-    edges.clear();
-    for (const auto& elem : elements)
+    _edges.clear();
+    for (const auto& elem : _elements)
     {
-        edges.emplace(elem.nodes[0], elem.nodes[1]);
-        edges.emplace(elem.nodes[0], elem.nodes[2]);
-        edges.emplace(elem.nodes[1], elem.nodes[2]);
+        _edges.emplace(elem.nodes[0], elem.nodes[1]);
+        _edges.emplace(elem.nodes[0], elem.nodes[2]);
+        _edges.emplace(elem.nodes[1], elem.nodes[2]);
     }
 }
 
@@ -140,7 +142,20 @@ void Mesh::_createAdjacencyStructures()
     }
 }
 
-ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values)
+Real _polygonArea(const std::vector<Vec2r>& poly)
+{
+    Real a = 0;
+    for (size_t i = 0; i < poly.size(); i++) 
+    {
+        const Vec2r& p = poly[i];
+        const Vec2r& q = poly[(i + 1) % poly.size()];
+        a += p[0] * q[1] - q[0] * p[1];
+    }
+    return 0.5 * a;   // positive for CCW
+}
+
+
+ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values) const
 {
     ForceAndJacobians ret;
     ret.force = Vec2r::Zero();
@@ -152,7 +167,7 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
     std::vector<TriangleElementFragment> connected_fragments;
     for (const unsigned& e_idx : adj_elems)
     {
-        std::optional<TriangleElementFragment> frag_opt = _elementFragmentWithNode(n_idx, e_idx);
+        std::optional<TriangleElementFragment> frag_opt = _elementFragmentWithNode(n_idx, e_idx, values);
         if (frag_opt.has_value())
         {
             const TriangleElementFragment& frag = frag_opt.value();
@@ -190,13 +205,13 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
     return ret;
 }
 
-std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n_idx, unsigned e_idx) const
+std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const
 {
     const TriangleElement& elem = _elements[e_idx];
 
     // get cut parameters
-    const Vec2r& cut_p1 = values.at(gtsam::Symbol('c', 0));
-    const Vec2r& cut_p2 = values.at(gtsam::Symbol('c', 1));
+    const Vec2r& cut_p1 = values.at<Vec2r>(gtsam::Symbol('c', 0));
+    const Vec2r& cut_p2 = values.at<Vec2r>(gtsam::Symbol('c', 1));
 
     // cut precomputations
     const Vec2r d = cut_p2 - cut_p1;
@@ -339,18 +354,18 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
 }
 
 
-MatXr Mesh::assembleStiffnessMatrix() const
+MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
 {
     // iterate through elements, compute elemental stiffness matrices, and scatter
-    MatXr K = MatXr::Zero(nodes.size()*2, nodes.size()*2);
-    for (unsigned e_idx = 0; e_idx < elements.size(); e_idx++)
+    MatXr K = MatXr::Zero(_nodes.size()*2, _nodes.size()*2);
+    for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
-        const TriangleElement& elem = elements[e_idx];
+        const TriangleElement& elem = _elements[e_idx];
 
         /** TODO: iterate over fragments, not just elements */
         for (const auto& frag : elem.fragments)
         {
-            Mat6r Ke = _elementFragmentStiffnessMatrix(elem, frag);
+            Mat6r Ke = _elementFragmentStiffnessMatrix(elem, frag, values);
             for (unsigned i = 0; i < 3; i++)
             {
                 for (unsigned j = 0; j < 3; j++)
@@ -365,17 +380,17 @@ MatXr Mesh::assembleStiffnessMatrix() const
     return K;
 }
 
-VecXr Mesh::assembleInternalForces() const
+VecXr Mesh::assembleInternalForces(const gtsam::Values& values) const
 {
     // iterate through elements, compute internal forces, and scatter
-    VecXr f = VecXr::Zero(nodes.size()*2);
-    for (unsigned e_idx = 0; e_idx < elements.size(); e_idx++)
+    VecXr f = VecXr::Zero(_nodes.size()*2);
+    for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
-        const TriangleElement& elem = elements[e_idx];
+        const TriangleElement& elem = _elements[e_idx];
 
         for (const auto& frag : elem.fragments)
         {
-            Vec6r fe = _elementFragmentInternalForce(elem, frag);
+            Vec6r fe = _elementFragmentInternalForce(elem, frag, values);
             for (unsigned i = 0; i < 3; i++)
             {
                 f.block<2,1>(2*frag.nodes[i], 0) += fe.block<2,1>(2*i, 0);
@@ -391,9 +406,9 @@ VecXr Mesh::assembleInternalForces() const
 Vec6r Mesh::_elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const
 {
     // get current nodal positions
-    const Vec2r& p1 = values.at(gtsam::Symbol('n', frag.nodes[0]));
-    const Vec2r& p2 = values.at(gtsam::Symbol('n', frag.nodes[1]));
-    const Vec2r& p3 = values.at(gtsam::Symbol('n', frag.nodes[2]));
+    const Vec2r& p1 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[0]));
+    const Vec2r& p2 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[1]));
+    const Vec2r& p3 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[2]));
 
     // calculate deformation gradient
     Mat2r Ds;
@@ -403,7 +418,7 @@ Vec6r Mesh::_elementFragmentInternalForce(const TriangleElement& elem, const Tri
 
     // calculate first Piola-Kirchhoff stress (dE/dF)
     Real J = F.determinant();
-    Mat2r P = lambda*(J - 1 - _mu/_lambda)*J*F.transpose().inverse() + _mu*F;
+    Mat2r P = _lambda*(J - 1 - _mu/_lambda)*J*F.transpose().inverse() + _mu*F;
     
     // compute internal forces
     Mat2r G = P*elem.Dm_inv.transpose();
@@ -417,9 +432,9 @@ Vec6r Mesh::_elementFragmentInternalForce(const TriangleElement& elem, const Tri
 Mat6r Mesh::_elementFragmentStiffnessMatrix(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const
 {
     // get current nodal positions
-    const Vec2r& p1 = values.at(gtsam::Symbol('n', frag.nodes[0]));
-    const Vec2r& p2 = values.at(gtsam::Symbol('n', frag.nodes[1]));
-    const Vec2r& p3 = values.at(gtsam::Symbol('n', frag.nodes[2]));
+    const Vec2r& p1 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[0]));
+    const Vec2r& p2 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[1]));
+    const Vec2r& p3 = values.at<Vec2r>(gtsam::Symbol('n', frag.nodes[2]));
 
     // calculate deformation gradient
     Mat2r Ds;
@@ -458,9 +473,9 @@ Mat6r Mesh::_elementFragmentStiffnessMatrix(const TriangleElement& elem, const T
                 {
                     unsigned q = 2*j + B;
 
-                    C(p,q) = lambda * (2*J - 1 - mu/lambda) * J * F_invT(i, A) * F_invT(j, B)
-                            - lambda * (J - 1 - mu/lambda) * J * F_invT(i, B) * F_invT(j, A)
-                            + mu * (i == j) * (A == B);
+                    C(p,q) = _lambda * (2*J - 1 - _mu/_lambda) * J * F_invT(i, A) * F_invT(j, B)
+                            - _lambda * (J - 1 - _mu/_lambda) * J * F_invT(i, B) * F_invT(j, A)
+                            + _mu * (i == j) * (A == B);
                 }
             }
         }
@@ -470,22 +485,9 @@ Mat6r Mesh::_elementFragmentStiffnessMatrix(const TriangleElement& elem, const T
     return Ke;
 }
 
-
-Real _polygonArea(const std::vector<Vec2r>& poly)
-{
-    Real a = 0;
-    for (size_t i = 0; i < poly.size(); i++) 
-    {
-        const Vec2r& p = poly[i];
-        const Vec2r& q = poly[(i + 1) % poly.size()];
-        a += p[0] * q[1] - q[0] * p[1];
-    }
-    return 0.5 * a;   // positive for CCW
-}
-
 void Mesh::addCut(const Cut& cut)
 {
-    cuts.push_back(cut);
+    _cuts.push_back(cut);
 
     const Vec2r d = cut.p2 - cut.p1;
     const Real len2 = d.dot(d);
@@ -494,10 +496,10 @@ void Mesh::addCut(const Cut& cut)
     const Real eps = 1e-9 * len;
 
     // loop through nodes and compute signed distance of node relative to cut
-    std::vector<Real> sd(initial_nodes.size());
+    std::vector<Real> sd(_initial_nodes.size());
     for (unsigned n_idx = 0; n_idx < sd.size(); n_idx++)
     {
-        Real sd_i = n.dot(initial_nodes[n_idx] - cut.p1);
+        Real sd_i = n.dot(_initial_nodes[n_idx] - cut.p1);
         if (std::abs(sd_i) < eps) sd_i = eps;   // snap nodes to one side of cut
         sd[n_idx] = sd_i;
     }
@@ -505,7 +507,7 @@ void Mesh::addCut(const Cut& cut)
     // loop through edges and find cut edges
     // if cut, calculate interpolation parameter where intersection is
     std::unordered_map<Edge, Real, EdgeHash> cut_edges;
-    for (const Edge& e : edges)
+    for (const Edge& e : _edges)
     {
         Real sd1 = sd[e.n1];
         Real sd2 = sd[e.n2];
@@ -519,7 +521,7 @@ void Mesh::addCut(const Cut& cut)
         Real t = sd1 / (sd1 - sd2);
 
         // ensure that the cut makes it through this edge
-        Vec2r p = initial_nodes[e.n1] + t * (initial_nodes[e.n2] - initial_nodes[e.n1]);
+        Vec2r p = _initial_nodes[e.n1] + t * (_initial_nodes[e.n2] - _initial_nodes[e.n1]);
         Real tau = (p - cut.p1).dot(d) / len2;
         if (tau < 0 || tau > 1)
             continue;
@@ -532,9 +534,9 @@ void Mesh::addCut(const Cut& cut)
     auto get_phantom = [&](unsigned i) -> unsigned {
         if (phantom_of[i] < 0)
         {
-            phantom_of[i] = nodes.size();
-            nodes.push_back(nodes[i]);
-            initial_nodes.push_back(initial_nodes[i]);
+            phantom_of[i] = _nodes.size();
+            _nodes.push_back(_nodes[i]);
+            _initial_nodes.push_back(_initial_nodes[i]);
         }
         return static_cast<unsigned>(phantom_of[i]);
     };
@@ -544,7 +546,7 @@ void Mesh::addCut(const Cut& cut)
 
     // loop through elements and identify which ones have been fully cut (2 edges intersected by the cut)
     // for elements that have been fully cut, compute the element fragments
-    for (auto& el : elements)
+    for (auto& el : _elements)
     {
         bool is_cut[3];
         Real t_edge[3];
@@ -605,7 +607,7 @@ void Mesh::addCut(const Cut& cut)
             {
                 unsigned a = k;
                 unsigned b = (k+1)%3;
-                if (nodes_w_displacement_BCs.count(el.nodes[a]) + nodes_w_displacement_BCs.count(el.nodes[b]) < 2)
+                if (_nodes_w_displacement_BCs.count(el.nodes[a]) + _nodes_w_displacement_BCs.count(el.nodes[b]) < 2)
                     continue;
                 bool on_edge = (poly.size() == 3 && k != u)     // for the triangle fragment, it is on the edge unless k is the uncut edge
                                 || (poly.size() == 4);          // the quad fragment is on all 3 edges of the original triangle
@@ -614,11 +616,11 @@ void Mesh::addCut(const Cut& cut)
                 if (on_edge)
                 {
                     // mark nodes as being fixed
-                    nodes_w_displacement_BCs.insert(frag.nodes[a]);
-                    nodes_w_displacement_BCs.insert(frag.nodes[b]);
+                    _nodes_w_displacement_BCs.insert(frag.nodes[a]);
+                    _nodes_w_displacement_BCs.insert(frag.nodes[b]);
                     // set node positions to their prescribed values
-                    nodes[frag.nodes[a]] = nodes[el.nodes[a]];
-                    nodes[frag.nodes[b]] = nodes[el.nodes[b]];
+                    _nodes[frag.nodes[a]] = _nodes[el.nodes[a]];
+                    _nodes[frag.nodes[b]] = _nodes[el.nodes[b]];
                 }
             }
 
