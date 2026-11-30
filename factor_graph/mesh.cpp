@@ -10,24 +10,21 @@ Mesh::Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real m
 {
     Real elem_side_length = side_length / num_elements_per_side;
     // create square grid of nodes
-    _nodes.reserve(2*(num_elements_per_side+1)*(num_elements_per_side+1));
+    _initial_nodes.reserve(2*(num_elements_per_side+1)*(num_elements_per_side+1));
     for (unsigned i = 0 ; i < num_elements_per_side+1; i++)
     {
         for (unsigned j = 0; j < num_elements_per_side+1; j++)
         {
-            _nodes.emplace_back(i*elem_side_length, j*elem_side_length);
+            _initial_nodes.emplace_back(i*elem_side_length, j*elem_side_length);
         }
     }
 
     // duplicate nodes to create phantom nodes
-    _initial_num_nodes = _nodes.size();
+    _initial_num_nodes = _initial_nodes.size();
     for (unsigned i = 0; i < _initial_num_nodes; i++)
     {
-        _nodes.push_back(_nodes[i]);
+        _initial_nodes.push_back(_initial_nodes[i]);
     }
-
-    // save initial mesh state
-    _initial_nodes = _nodes;
 
     // create elements for square mesh
     // iterate through the grid and create two triangles per square
@@ -62,8 +59,8 @@ void Mesh::_createElement(unsigned n1, unsigned n2, unsigned n3)
     
     // compute the undeformed edge matrix for future deformation gradient computation
     Mat2r Dm;
-    Dm.col(0) = _nodes[n2] - _nodes[n1];
-    Dm.col(1) = _nodes[n3] - _nodes[n1];
+    Dm.col(0) = _initial_nodes[n2] - _initial_nodes[n1];
+    Dm.col(1) = _initial_nodes[n3] - _initial_nodes[n1];
     new_elem.Dm_inv = Dm.inverse();
 
     // element undeformed area
@@ -95,9 +92,9 @@ void Mesh::_createEdgesList()
 void Mesh::_createAdjacencyStructures()
 {
     _node_elements.clear();
-    _node_elements.resize(_nodes.size());
+    _node_elements.resize(_initial_nodes.size());
     _adjacent_nodes.clear();
-    _adjacent_nodes.resize(_nodes.size());
+    _adjacent_nodes.resize(_initial_nodes.size());
     
     // loop through elements
     for (unsigned i = 0; i < _elements.size(); i++)
@@ -130,7 +127,7 @@ void Mesh::_createAdjacencyStructures()
     }
 
     // add the node itself and dedupe node-node adjacency 
-    for (unsigned i = 0; i < _nodes.size(); i++)
+    for (unsigned i = 0; i < _initial_nodes.size(); i++)
     {
         // add the node itself
         std::vector<unsigned>& adj_nodes = _adjacent_nodes[i];
@@ -357,7 +354,7 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
 MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
 {
     // iterate through elements, compute elemental stiffness matrices, and scatter
-    MatXr K = MatXr::Zero(_nodes.size()*2, _nodes.size()*2);
+    MatXr K = MatXr::Zero(_initial_nodes.size()*2, _initial_nodes.size()*2);
     for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
         const TriangleElement& elem = _elements[e_idx];
@@ -383,7 +380,7 @@ MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
 VecXr Mesh::assembleInternalForces(const gtsam::Values& values) const
 {
     // iterate through elements, compute internal forces, and scatter
-    VecXr f = VecXr::Zero(_nodes.size()*2);
+    VecXr f = VecXr::Zero(_initial_nodes.size()*2);
     for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
         const TriangleElement& elem = _elements[e_idx];
@@ -483,157 +480,4 @@ Mat6r Mesh::_elementFragmentStiffnessMatrix(const TriangleElement& elem, const T
 
     Mat6r Ke = frag.A0 * B.transpose() * C * B;
     return Ke;
-}
-
-void Mesh::addCut(const Cut& cut)
-{
-    _cuts.push_back(cut);
-
-    const Vec2r d = cut.p2 - cut.p1;
-    const Real len2 = d.dot(d);
-    const Real len = std::sqrt(len2);
-    const Vec2r n(d[1] / len, -d[0] / len);   // unit normal
-    const Real eps = 1e-9 * len;
-
-    // loop through nodes and compute signed distance of node relative to cut
-    std::vector<Real> sd(_initial_nodes.size());
-    for (unsigned n_idx = 0; n_idx < sd.size(); n_idx++)
-    {
-        Real sd_i = n.dot(_initial_nodes[n_idx] - cut.p1);
-        if (std::abs(sd_i) < eps) sd_i = eps;   // snap nodes to one side of cut
-        sd[n_idx] = sd_i;
-    }
-
-    // loop through edges and find cut edges
-    // if cut, calculate interpolation parameter where intersection is
-    std::unordered_map<Edge, Real, EdgeHash> cut_edges;
-    for (const Edge& e : _edges)
-    {
-        Real sd1 = sd[e.n1];
-        Real sd2 = sd[e.n2];
-
-        // both nodes on the same "side" of the cut, continue
-        if ((sd1 > 0) == (sd2 > 0))
-            continue;
-
-        // get location of cut as interpolation parameter in (0,1)
-        // t defined as going from lower index (n1) to higher index (n2)
-        Real t = sd1 / (sd1 - sd2);
-
-        // ensure that the cut makes it through this edge
-        Vec2r p = _initial_nodes[e.n1] + t * (_initial_nodes[e.n2] - _initial_nodes[e.n1]);
-        Real tau = (p - cut.p1).dot(d) / len2;
-        if (tau < 0 || tau > 1)
-            continue;
-
-        cut_edges[e] = t;
-    }
-
-    // create phantom nodes lazily, one per original node
-    std::vector<int> phantom_of(sd.size(), -1);
-    auto get_phantom = [&](unsigned i) -> unsigned {
-        if (phantom_of[i] < 0)
-        {
-            phantom_of[i] = _nodes.size();
-            _nodes.push_back(_nodes[i]);
-            _initial_nodes.push_back(_initial_nodes[i]);
-        }
-        return static_cast<unsigned>(phantom_of[i]);
-    };
-
-    // barycentric coordinates of vertices
-    const Vec2r V[3] = { Vec2r(0, 0), Vec2r(1, 0), Vec2r(0, 1) };
-
-    // loop through elements and identify which ones have been fully cut (2 edges intersected by the cut)
-    // for elements that have been fully cut, compute the element fragments
-    for (auto& el : _elements)
-    {
-        bool is_cut[3];
-        Real t_edge[3];
-        unsigned num_cut = 0;
-        for (unsigned k = 0; k < 3; k++)
-        {
-            // edge k in the element goes from node k to (k+1)%3 
-            unsigned a = el.nodes[k];
-            unsigned b = el.nodes[(k+1)%3];
-
-            // check if this edge has been cut
-            auto it = cut_edges.find(Edge(a,b));
-            is_cut[k] = (it != cut_edges.end());
-
-            // if so, store the intersection point
-            if (is_cut[k])
-            {
-                num_cut++;
-                t_edge[k] = (a < b) ? it->second : 1 - it->second;
-            }
-        }
-        
-        if (num_cut < 2)
-            continue;
-
-        assert(num_cut == 2);
-
-        // the uncut edge
-        unsigned u = !is_cut[0] ? 0 : (!is_cut[1] ? 1 : 2);
-        // the lone vertex
-        int L = (u + 2) % 3;
-        // the other vertices
-        int A = (L + 1) % 3;
-        int B = (L + 2) % 3;
-
-        // edge L goes L->A, edge B goes B->L
-        Vec2r P_LA = V[L] + t_edge[L] * (V[A] - V[L]);
-        Vec2r P_BL = V[B] + t_edge[B] * (V[L] - V[B]);
-
-        // whether or not L is on "positive" side of cut
-        bool L_pos = sd[el.nodes[L]] > 0;
-
-        // helper to make element fragment
-        auto make_fragment = [&](bool side_pos, std::vector<Vec2r> poly)
-        {
-            TriangleElementFragment frag;
-            for (unsigned v = 0; v < 3; v++)
-            {
-                unsigned orig = el.nodes[v];
-                bool v_pos = sd[orig] > 0;
-                // if vertex i in the element is on the same side of the cut, use the original node
-                // otherwise, use the phantom node instead of the original node
-                frag.nodes[v] = (v_pos == side_pos) ? orig : get_phantom(orig);    // creates a phantom if not created already
-            }
-
-            // check for fixed edges - if the newly created fragment overlaps a fixed edge, we must constrain the newly created phantom node
-            for (unsigned k = 0; k < 3; k++)
-            {
-                unsigned a = k;
-                unsigned b = (k+1)%3;
-                if (_nodes_w_displacement_BCs.count(el.nodes[a]) + _nodes_w_displacement_BCs.count(el.nodes[b]) < 2)
-                    continue;
-                bool on_edge = (poly.size() == 3 && k != u)     // for the triangle fragment, it is on the edge unless k is the uncut edge
-                                || (poly.size() == 4);          // the quad fragment is on all 3 edges of the original triangle
-                
-                // the fragment is on the edge, and it is fixed
-                if (on_edge)
-                {
-                    // mark nodes as being fixed
-                    _nodes_w_displacement_BCs.insert(frag.nodes[a]);
-                    _nodes_w_displacement_BCs.insert(frag.nodes[b]);
-                    // set node positions to their prescribed values
-                    _nodes[frag.nodes[a]] = _nodes[el.nodes[a]];
-                    _nodes[frag.nodes[b]] = _nodes[el.nodes[b]];
-                }
-            }
-
-            frag.A0 = 2 * el.A0 * _polygonArea(poly);
-            frag.region_barys = std::move(poly);
-            return frag;
-        };
-
-        el.fragments.clear();
-        // create the two element fragments created by this cut through the element
-        el.fragments.push_back(make_fragment(L_pos, { V[L], P_LA, P_BL } ));
-        el.fragments.push_back(make_fragment(!L_pos, { P_LA, V[A], V[B], P_BL }));
-
-        assert(std::abs(el.fragments[0].A0 + el.fragments[1].A0 - el.A0) < 1e-9 * el.A0);
-    }
 }

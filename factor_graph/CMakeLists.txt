@@ -28,7 +28,7 @@ if (NOT VTK_FOUND)
   message(FATAL_ERROR "Unable to find the VTK build folder.")
 endif()
 
-add_executable(Run main.cpp mesh.cpp NeoHookeanNodeForceFactor.cpp)
+add_executable(Run main.cpp solver.cpp mesh.cpp NeoHookeanNodeForceFactor.cpp)
 target_link_libraries(Run Eigen3::Eigen ${VTK_LIBRARIES} gtsam)
 
 vtk_module_autoinit(

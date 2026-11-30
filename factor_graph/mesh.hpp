@@ -56,16 +56,6 @@ struct TriangleElement
     std::vector<TriangleElementFragment> fragments;
 };
 
-/** Represents a cut along a line in the mesh.
- * Taken to be in the undeformed configuration.
- */
-struct Cut
-{
-    // for now, simplest case: just a straight line
-    Vec2r p1;
-    Vec2r p2;
-};
-
 /** Stores a Jacobian block between two 2-DOF values */
 struct Jacobian2
 {
@@ -94,11 +84,7 @@ private:
 
     /** Node storage */
     unsigned _initial_num_nodes;
-    std::vector<Vec2r> _nodes;
     std::vector<Vec2r> _initial_nodes;
-
-    /** Cut storage */
-    std::vector<Cut> _cuts;
 
     /** List of edges in the mesh
      * These are tested for intersections with cuts.
@@ -125,6 +111,11 @@ public:
     /** Creates a square mesh, with bottom left corner at (0,0). */
     Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real mu);
 
+    /** Data accessors */
+    unsigned numNormalNodes() const { return _initial_num_nodes; }
+    const std::vector<Vec2r>& initialNodes() const { return _initial_nodes; }
+    const std::vector<std::vector<unsigned>>& adjacentNodes() const { return _adjacent_nodes; }
+
     /** Assembles global stiffness matrix */
     MatXr assembleStiffnessMatrix(const gtsam::Values& values) const;
 
@@ -133,14 +124,6 @@ public:
 
     /** Computes internal force for a given node. */
     ForceAndJacobians nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values) const;
-
-    /** Adds a cut to the mesh.
-     * Assumes all boundary conditions have been already assigned.
-     */
-    void addCut(const Cut& cut);
-
-    /** Prescribes a displacement boundary condition. */
-    void setNodePosition(unsigned n_idx, const Vec2r& p) { _nodes[n_idx] = p; _nodes_w_displacement_BCs.insert(n_idx); }
 
     /** Prescribes a node to be fixed (i.e. zero displacement) */
     void setNodeFixed(unsigned n_idx) { _nodes_w_displacement_BCs.insert(n_idx); }
