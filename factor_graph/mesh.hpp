@@ -3,8 +3,11 @@
 
 #include "common.hpp"
 
+#include <gtsam/nonlinear/Values.h>
+
 #include <vector>
 #include <unordered_set>
+#include <optional>
 
 /** Represents an edge in the mesh.
  * n1 < n2
@@ -63,59 +66,73 @@ struct Cut
     Vec2r p2;
 };
 
-
-
-/** Stores and does computations on a collection of triangle elements. */
-struct Mesh
+/** Stores a Jacobian block between two 2-DOF values */
+struct Jacobian2
 {
+    gtsam::Key v1;
+    gtsam::Key v2;
+    Mat2r J;
+}
+
+/** Struct for returning internal force and force Jacobians wrt adjacent nodes. */
+struct ForceAndJacobians
+{
+    Vec2r force;
+    std::vector<Jacobian2> jacobians;
+};
+
+
+
+/** Stores and does computations on a collection of triangle elements.
+ * Creates all phantom nodes upon initialization - nodes [0, _initial_num_nodes) are original nodes and [_initial_num_nodes, 2*_initial_num_nodes) are phantom nodes for XFEM.
+ */
+class Mesh
+{
+private:
     /** Element storage */
-    std::vector<TriangleElement> elements;
+    std::vector<TriangleElement> _elements;
 
     /** Node storage */
-    unsigned initial_num_nodes;
-    std::vector<Vec2r> nodes;
-    std::vector<Vec2r> initial_nodes;
+    unsigned _initial_num_nodes;
+    std::vector<Vec2r> _nodes;
+    std::vector<Vec2r> _initial_nodes;
 
     /** Cut storage */
-    std::vector<Cut> cuts;
+    std::vector<Cut> _cuts;
 
     /** List of edges in the mesh
      * These are tested for intersections with cuts.
      */
-    std::unordered_set<Edge, EdgeHash> edges;
+    std::unordered_set<Edge, EdgeHash> _edges;
 
-    /** Per-node fragment adjacency.
-     * Stores a set of fragments that are connected to a given node.
-     * The fragment is represented as a pair of indices. First index = element index. Second index = fragment index.
+    /** Per-node element adjacency.
      */
-    std::vector<std::unordered_set<std::pair<unsigned, unsigned>>> node_fragments;
+    std::vector<std::vector<unsigned>> _node_elements;
 
     /** Node adjacency lists.
      * Stores a set of adjacent nodes to a given node.
      */
-    std::vector<std::unordered_set<unsigned>> adjacent_nodes;
+    std::vector<std::vector<unsigned>> _adjacent_nodes;
 
     /** Track which nodes have displacement BCs */
-    std::unordered_set<unsigned> nodes_w_displacement_BCs;
+    std::unordered_set<unsigned> _nodes_w_displacement_BCs;
 
     /** Material properties - Lame parameters */
-    Real lambda;
-    Real mu;
+    Real _lambda;
+    Real _mu;
 
+public:
     /** Creates a square mesh, with bottom left corner at (0,0). */
     Mesh(Real side_length, unsigned num_elements_per_side, Real lambda, Real mu);
-
-    void _createElement(unsigned n1, unsigned n2, unsigned n3);
-    void _createEdgesList();
-
-    Vec6r _elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& f) const;
-    Mat6r _elementFragmentStiffnessMatrix(const TriangleElement& elem, const TriangleElementFragment& f) const;
 
     /** Assembles global stiffness matrix */
     MatXr assembleStiffnessMatrix() const;
 
     /** Assembles global internal force vector */
     VecXr assembleInternalForces() const;
+
+    /** Computes internal force for a given node. */
+    ForceAndJacobians nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values);
 
     /** Adds a cut to the mesh.
      * Assumes all boundary conditions have been already assigned.
@@ -127,5 +144,21 @@ struct Mesh
 
     /** Prescribes a node to be fixed (i.e. zero displacement) */
     void setNodeFixed(unsigned n_idx) { nodes_w_displacement_BCs.insert(n_idx); }
+
+private:
+    void _createElement(unsigned n1, unsigned n2, unsigned n3);
+    void _createEdgesList();
+    void _createAdjacencyStructures();
+
+    /** Helper function for determining element fragments that affect the specified node.
+     * Returns a fragment of the specified element involves the specified node.
+     */
+    std::optional<TriangleElementFragment> _elementFragmentWithNode(unsigned n_idx, unsigned e_idx) const;
+
+    /** Helper funciton that computes internal force for an element fragment */
+    Vec6r _elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const;
+
+    /** Helper function that computes stiffness matrix for an element fragment */
+    Mat6r _elementFragmentStiffnessMatrix(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const;
 
 };

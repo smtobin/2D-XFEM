@@ -4,13 +4,18 @@
 
 #include "mesh.hpp"
 
-class NeoHookeanFactor : public gtsam::NoiseModelFactor
+class NeoHookeanNodeForceFactor : public gtsam::NoiseModelFactor
 {
 private:
+    /** The node in the mesh that this internal force is for */
+    unsigned _n_idx;
+
     /** Store a pointer to the underlying mesh.
      * The mesh will perform the necessary computations.
      */
     const Mesh* _mesh;
+
+    
 
 public:
     NeoHookeanFactor(
