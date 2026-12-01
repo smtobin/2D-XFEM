@@ -71,6 +71,15 @@ struct ForceAndJacobians
     std::vector<Jacobian2> jacobians;
 };
 
+/** Struct for _elementFragmentWithNode, which also computes gradients of the fragment area with respect to cut parameters. */
+struct ElementFragmentAndAreaGradients
+{
+    bool has_node;  // whether or not the fragment has the node we care about
+    TriangleElementFragment frag;   // the element fragment
+    Vec2r dA_dcutp1;    // gradient of fragment area wrt the first cut node
+    Vec2r dA_dcutp2;    // gradient of fragment area wrt the second cut node
+};
+
 
 
 /** Stores and does computations on a collection of triangle elements.
@@ -136,7 +145,7 @@ private:
     /** Helper function for determining element fragments that affect the specified node.
      * Returns a fragment of the specified element involves the specified node.
      */
-    std::optional<TriangleElementFragment> _elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const;
+    ElementFragmentAndAreaGradients _elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const;
 
     /** Helper funciton that computes internal force for an element fragment */
     Vec6r _elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const;

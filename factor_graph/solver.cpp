@@ -24,6 +24,10 @@ void Solver::setNodeFixed(unsigned n_idx)
 
 void Solver::buildGraph()
 {
+    // add values for cut parameters
+    _values.insert(gtsam::Symbol('c', 0), Vec2r(-10, -10));
+    _values.insert(gtsam::Symbol('c', 1), Vec2r(10, -10));
+
     // add factors for each node in the mesh
     const std::vector<Vec2r>& nodes = _mesh->initialNodes();
     const std::vector<std::vector<unsigned>>& adjacent_nodes = _mesh->adjacentNodes();
@@ -37,6 +41,9 @@ void Solver::buildGraph()
         {
             keys.push_back(gtsam::Symbol('n', adjacent_nodes[i][j]));
         }
+
+        keys.push_back(gtsam::Symbol('c', 0));
+        keys.push_back(gtsam::Symbol('c', 1));
 
         _graph.emplace_shared<NeoHookeanNodeForceFactor>(model, keys, i, _mesh);
     }
@@ -56,9 +63,6 @@ void Solver::buildGraph()
         _graph.addPrior(key, nodes[i], phantom_prior_noise);
     }
 
-    // add values for cut parameters
-    _values.insert(gtsam::Symbol('c', 0), Vec2r(-10, -10));
-    _values.insert(gtsam::Symbol('c', 1), Vec2r(10, -10));
 }
 
 void Solver::solve()

@@ -164,10 +164,10 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
     std::vector<TriangleElementFragment> connected_fragments;
     for (const unsigned& e_idx : adj_elems)
     {
-        std::optional<TriangleElementFragment> frag_opt = _elementFragmentWithNode(n_idx, e_idx, values);
-        if (frag_opt.has_value())
+        ElementFragmentAndAreaGradients frag_w_grads = _elementFragmentWithNode(n_idx, e_idx, values);
+        if (frag_w_grads.has_node)
         {
-            const TriangleElementFragment& frag = frag_opt.value();
+            const TriangleElementFragment& frag = frag_w_grads.frag;
 
             // find local index of node in the fragment's nodes
             unsigned local_idx = 0;
@@ -182,7 +182,8 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
 
             // calculate internal force for the fragment
             Vec6r force = _elementFragmentInternalForce(_elements[e_idx], frag, values);
-            ret.force += force.block<2,1>(2*local_idx, 0);
+            Vec2r local_force = force.block<2,1>(2*local_idx, 0);
+            ret.force += local_force;
 
             // calculate stiffness matrix for the fragment
             Mat6r stiffness = _elementFragmentStiffnessMatrix(_elements[e_idx], frag, values);
@@ -194,15 +195,26 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
                 jac.J = stiffness.block<2,2>(2*local_idx, 2*k);
                 ret.jacobians.push_back(jac);
             }
+
+            // calculate Jacobians wrt cut parameters
+            Jacobian2 jac_cutp1;
+            jac_cutp1.v1 = gtsam::Symbol('n', n_idx);
+            jac_cutp1.v2 = gtsam::Symbol('c', 0);
+            jac_cutp1.J = local_force/frag.A0 * frag_w_grads.dA_dcutp1.transpose();
+            ret.jacobians.push_back(jac_cutp1);
+
+            Jacobian2 jac_cutp2;
+            jac_cutp2.v1 = gtsam::Symbol('n', n_idx);
+            jac_cutp2.v2 = gtsam::Symbol('c', 1);
+            jac_cutp2.J = local_force/frag.A0 * frag_w_grads.dA_dcutp2.transpose();
+            ret.jacobians.push_back(jac_cutp2);
         }
     }
-
-    /** TODO: (11/30/26) Calculate Jacobians wrt cut parameters */
 
     return ret;
 }
 
-std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const
+ElementFragmentAndAreaGradients Mesh::_elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const
 {
     const TriangleElement& elem = _elements[e_idx];
 
@@ -268,20 +280,21 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
     // single fragment: the element itself
     if (num_cut < 2)
     {
+        ElementFragmentAndAreaGradients ret;
+
         // check if the node of interest is in the element nodes
-        bool has_node = false;
         for (unsigned k = 0; k < 3; k++)
         {
             if (elem.nodes[k] == n_idx)
             {
-                has_node = true;
+                ret.has_node = true;
                 break;
             }
         }
 
         // if not, no fragment affects the node of interest
-        if (!has_node)
-            return std::nullopt;
+        if (!ret.has_node)
+            return ret;
 
         // otherwise, add the fragment
         TriangleElementFragment f;
@@ -290,7 +303,11 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
         f.nodes[1] = elem.nodes[1];
         f.nodes[2] = elem.nodes[2];
         f.region_barys = { Vec2r(0,0), Vec2r(1,0), Vec2r(0,1) };
-        return f;
+        ret.frag = f;
+        // area of the fragment is not affect by cut parameters
+        ret.dA_dcutp1 = Vec2r::Zero();
+        ret.dA_dcutp2 = Vec2r::Zero();
+        return ret;
     }
     // element is cut
     // create the resulting fragments
@@ -310,6 +327,36 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
         // edge L goes L->A, edge B goes B->L
         Vec2r P_LA = V[L] + t_edge[L] * (V[A] - V[L]);
         Vec2r P_BL = V[B] + t_edge[B] * (V[L] - V[B]);
+
+        // compute dA1/da and dA1/db
+        // helper function that returns the "skew" 1x2 matrix
+        auto skew2 = [](const Vec2r& v)
+        {
+            return Vec2r(-v[1], v[0]).transpose();
+        };
+        
+        // interpolation parameters in terms of edge LA (alpha) and edge LB (beta)
+        Real alpha = t_edge[L];
+        Real beta = 1 - t_edge[B];
+
+        // get nodal values
+        const Vec2r& p0 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[L]));
+        const Vec2r& p1 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[A]));
+        const Vec2r& p2 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[B]));
+        Real D_alpha = (p1 - p0).cross(cut_p2 - cut_p1);
+        Real D_beta = (p2 - p0).cross(cut_p2 - cut_p1);
+
+        // gradients of interpolation parameters wrt cut parameters
+        Vec2r dalpha_da = 1/D_alpha * (skew2(p1 - p0)/D_alpha - skew2(cut_p1 - p0) - skew2(cut_p2 - cut_p1));
+        Vec2r dalpha_db = 1/D_alpha * (skew2(p0 - p1)/D_alpha + skew2(cut_p1 - p0));
+        Vec2r dbeta_da = 1/D_beta * (skew2(p2 - p0)/D_beta - skew2(cut_p1 - p0) - skew2(cut_p2 - cut_p1));
+        Vec2r dbeta_db = 1/D_beta * (skew2(p0 - p2)/D_beta + skew2(cut_p1 - p0));
+        
+        // gradient of fragment 1 (triangle) area wrt cut parameters
+        // dA2_da = -dA1_da and dA2_db = -dA1_db
+        Vec2r dA1_da = elem.A0*(beta*dalpha_da + alpha*dbeta_da);
+        Vec2r dA1_db = elem.A0*(beta*dalpha_db + alpha*dbeta_db);
+
 
         // whether or not L is on "positive" side of cut
         bool L_pos = sd[L] > 0;
@@ -337,16 +384,32 @@ std::optional<TriangleElementFragment> Mesh::_elementFragmentWithNode(unsigned n
             return std::make_pair(has_node, frag);
         };
 
+        // struct with return info
+        ElementFragmentAndAreaGradients ret;
+
         // create the two element fragments created by this cut through the element
         auto frag1 = make_fragment(L_pos, { V[L], P_LA, P_BL } );
         if (frag1.first)
-            return frag1.second;
+        {
+            ret.has_node = true;
+            ret.frag = frag1.second;
+            ret.dA_dcutp1 = dA1_da;
+            ret.dA_dcutp2 = dA1_db;
+            return ret;
+        }
         
         auto frag2 = make_fragment(!L_pos, { P_LA, V[A], V[B], P_BL });
         if (frag2.first)
-            return frag2.second;
+        {
+            ret.has_node = true;
+            ret.frag = frag2.second;
+            ret.dA_dcutp1 = -dA1_da;
+            ret.dA_dcutp2 = -dA1_db;
+            return ret;
+        }
 
-        return std::nullopt;
+        ret.has_node = false;
+        return ret;
     }
 }
 
