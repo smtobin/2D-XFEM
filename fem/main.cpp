@@ -14,7 +14,7 @@ int main()
     Real mu = E / (2*(1+nu));
 
     // create mesh
-    unsigned elems_per_side = 4;
+    unsigned elems_per_side = 2;
     Mesh mesh(1, elems_per_side, lambda, mu);
     unsigned topright = mesh.nodes.size()-1;
 
@@ -27,8 +27,8 @@ int main()
     Mesh initial_mesh = mesh;
 
     Cut cut;
-    cut.p1 = Vec2r(-1, 0.5);
-    cut.p2 = Vec2r(1, 0.9);
+    cut.p1 = Vec2r(-2, 0.85);
+    cut.p2 = Vec2r(2, 0.45);
     mesh.addCut(cut);
 
     

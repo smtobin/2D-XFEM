@@ -20,18 +20,22 @@ private:
     /** A key -> key index map. Useful for putting the Jacobian blocks in the right place. */
     std::unordered_map<unsigned, unsigned> _key_to_index;
 
-    
+    /** Applied external force */
+    Vec2r _external_force;
 
 public:
     NeoHookeanNodeForceFactor(
         const gtsam::SharedNoiseModel& noise_model,
         const std::vector<gtsam::Key>& keys,
         unsigned n_idx,
-        const Mesh* mesh
+        const Mesh* mesh,
+        const Vec2r& external_force
     );
 
     virtual gtsam::Vector unwhitenedError(
         const gtsam::Values &x,
         gtsam::OptionalMatrixVecType H=nullptr
     ) const override;
+
+    void setExternalForce(const Vec2r& f) { _external_force = f; }
 };

@@ -111,8 +111,8 @@ void Mesh::_createAdjacencyStructures()
             unsigned i3 = (k+2)%3;
             _adjacent_nodes[elem.nodes[k]].push_back(elem.nodes[i2]);
             _adjacent_nodes[elem.nodes[k]].push_back(elem.nodes[i3]);
-            _adjacent_nodes[elem.nodes[k]].push_back(elem.nodes[_initial_num_nodes + i2]);
-            _adjacent_nodes[elem.nodes[k]].push_back(elem.nodes[_initial_num_nodes + i3]);
+            _adjacent_nodes[elem.nodes[k]].push_back(_initial_num_nodes + elem.nodes[i2]);
+            _adjacent_nodes[elem.nodes[k]].push_back(_initial_num_nodes + elem.nodes[i3]);
 
 
             // add element to node-element adjacency for phantom node
@@ -121,8 +121,8 @@ void Mesh::_createAdjacencyStructures()
             // add other nodes to node-node adjacency for phantom node
             _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(elem.nodes[i2]);
             _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(elem.nodes[i3]);
-            _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(elem.nodes[_initial_num_nodes + i2]);
-            _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(elem.nodes[_initial_num_nodes + i3]);
+            _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(_initial_num_nodes + elem.nodes[i2]);
+            _adjacent_nodes[_initial_num_nodes + elem.nodes[k]].push_back(_initial_num_nodes + elem.nodes[i3]);
         }
     }
 
@@ -285,6 +285,7 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
     if (num_cut < 2)
     {
         ElementFragmentAndAreaGradients ret;
+        ret.has_node = false;
 
         // check if the node of interest is in the element nodes
         for (unsigned k = 0; k < 3; k++)
@@ -419,12 +420,11 @@ MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
     MatXr K = MatXr::Zero(_initial_nodes.size()*2, _initial_nodes.size()*2);
     for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
-        const TriangleElement& elem = _elements[e_idx];
-
-        /** TODO: iterate over fragments, not just elements */
-        for (const auto& frag : elem.fragments)
+        std::vector<ElementFragmentAndAreaGradients> frags_w_grads = _elementFragmentWithNode(0, e_idx, values);
+        for (const auto& frag_w_grads : frags_w_grads)
         {
-            Mat6r Ke = _elementFragmentStiffnessMatrix(elem, frag, values);
+            const auto& frag = frag_w_grads.frag;
+            Mat6r Ke = _elementFragmentStiffnessMatrix(_elements[e_idx], frag, values);
             for (unsigned i = 0; i < 3; i++)
             {
                 for (unsigned j = 0; j < 3; j++)
@@ -433,7 +433,6 @@ MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
                 }
             }
         }
-        
     }
 
     return K;
@@ -445,11 +444,12 @@ VecXr Mesh::assembleInternalForces(const gtsam::Values& values) const
     VecXr f = VecXr::Zero(_initial_nodes.size()*2);
     for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
-        const TriangleElement& elem = _elements[e_idx];
-
-        for (const auto& frag : elem.fragments)
+        std::vector<ElementFragmentAndAreaGradients> frags_w_grads = _elementFragmentWithNode(0, e_idx, values);
+        for (const auto& frag_w_grads : frags_w_grads)
         {
-            Vec6r fe = _elementFragmentInternalForce(elem, frag, values);
+            const auto& frag = frag_w_grads.frag;
+
+            Vec6r fe = _elementFragmentInternalForce(_elements[e_idx], frag, values);
             for (unsigned i = 0; i < 3; i++)
             {
                 f.block<2,1>(2*frag.nodes[i], 0) += fe.block<2,1>(2*i, 0);
