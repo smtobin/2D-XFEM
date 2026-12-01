@@ -199,19 +199,16 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
                 }
 
                 // calculate Jacobians wrt cut parameters
-                // std::cout << "dA_dcutp1: " << frag_w_grads.dA_dcutp1.transpose() << std::endl;
-                // std::cout << "dA_dcutp2: " << frag_w_grads.dA_dcutp2.transpose() << std::endl;
-                // std::cout << "local force: " << local_force.transpose() << std::endl;
                 Jacobian2 jac_cutp1;
                 jac_cutp1.v1 = gtsam::Symbol('n', n_idx);
                 jac_cutp1.v2 = gtsam::Symbol('c', 0);
-                jac_cutp1.J = Mat2r::Zero();//local_force/frag.A0 * frag_w_grads.dA_dcutp1.transpose();
+                jac_cutp1.J = local_force/frag.A0 * frag_w_grads.dA_dcutp1.transpose();
                 ret.jacobians.push_back(jac_cutp1);
 
                 Jacobian2 jac_cutp2;
                 jac_cutp2.v1 = gtsam::Symbol('n', n_idx);
                 jac_cutp2.v2 = gtsam::Symbol('c', 1);
-                jac_cutp2.J = Mat2r::Zero();//local_force/frag.A0 * frag_w_grads.dA_dcutp2.transpose();
+                jac_cutp2.J = local_force/frag.A0 * frag_w_grads.dA_dcutp2.transpose();
                 ret.jacobians.push_back(jac_cutp2);
             }
         }
@@ -265,7 +262,7 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
         }
 
         // get location of cut as interpolation parameter in (0,1)
-        // t defined as going from lower index (n1) to higher index (n2)
+        // t defined as going from k to (k+1)%3
         Real t = sd1 / (sd1 - sd2);
 
         // ensure that the cut makes it through this edge
@@ -348,18 +345,28 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
         Real beta = 1 - t_edge[B];
 
         // get nodal values
-        const Vec2r& p0 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[L]));
-        const Vec2r& p1 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[A]));
-        const Vec2r& p2 = values.at<Vec2r>(gtsam::Symbol('n', elem.nodes[B]));
-        Real D_alpha = (p1 - p0).cross(cut_p2 - cut_p1);
-        Real D_beta = (p2 - p0).cross(cut_p2 - cut_p1);
+        const Vec2r& p0 = _initial_nodes[elem.nodes[L]];
+        const Vec2r& p1 = _initial_nodes[elem.nodes[A]];
+        const Vec2r& p2 = _initial_nodes[elem.nodes[B]];
+        Real D_alpha = (p1 - p0).cross(d);
+        Real D_beta = (p2 - p0).cross(d);
+        Real N = (cut_p1 - p0).cross(d);
+
+        // std::cout << "N/D_alpha: " << N/D_alpha << ", alpha: " << alpha << std::endl;
+        // std::cout << "N/D_beta: " << N/D_beta << ", beta: " << beta << std::endl;
 
         // gradients of interpolation parameters wrt cut parameters
-        Vec2r dalpha_da = 1/D_alpha * (skew2(p1 - p0)/D_alpha - skew2(cut_p1 - p0) - skew2(cut_p2 - cut_p1));
-        Vec2r dalpha_db = 1/D_alpha * (skew2(p0 - p1)/D_alpha + skew2(cut_p1 - p0));
-        Vec2r dbeta_da = 1/D_beta * (skew2(p2 - p0)/D_beta - skew2(cut_p1 - p0) - skew2(cut_p2 - cut_p1));
-        Vec2r dbeta_db = 1/D_beta * (skew2(p0 - p2)/D_beta + skew2(cut_p1 - p0));
+        Vec2r dalpha_da = 1/D_alpha * (N*skew2(p1 - p0)/D_alpha - skew2(cut_p1 - p0) - skew2(d));
+        Vec2r dalpha_db = 1/D_alpha * (N*skew2(p0 - p1)/D_alpha + skew2(cut_p1 - p0));
+        Vec2r dbeta_da = 1/D_beta * (N*skew2(p2 - p0)/D_beta - skew2(cut_p1 - p0) - skew2(d));
+        Vec2r dbeta_db = 1/D_beta * (N*skew2(p0 - p2)/D_beta + skew2(cut_p1 - p0));
         
+        
+        // std::cout << "dalpha_da: " << dalpha_da.transpose() << std::endl;
+        // std::cout << "dalpha_db: " << dalpha_db.transpose() << std::endl;
+        // std::cout << "dbeta_da: " << dbeta_da.transpose() << std::endl;
+        // std::cout << "dbeta_db: " << dbeta_db.transpose() << std::endl;
+
         // gradient of fragment 1 (triangle) area wrt cut parameters
         // dA2_da = -dA1_da and dA2_db = -dA1_db
         Vec2r dA1_da = elem.A0*(beta*dalpha_da + alpha*dbeta_da);
@@ -400,6 +407,10 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
         ElementFragmentAndAreaGradients ret1;
         ret1.has_node = frag1.first;
         ret1.frag = frag1.second;
+        ret1.alpha = alpha;
+        ret1.beta = beta;
+        ret1.dalpha_dcutp1 = dalpha_da;
+        ret1.dbeta_dcutp1 = dbeta_da;
         ret1.dA_dcutp1 = dA1_da;
         ret1.dA_dcutp2 = dA1_db;
         
@@ -407,6 +418,10 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
         ElementFragmentAndAreaGradients ret2;
         ret2.has_node = frag2.first;
         ret2.frag = frag2.second;
+        ret2.alpha = alpha;
+        ret2.beta = beta;
+        ret2.dalpha_dcutp1 = dalpha_da;
+        ret2.dbeta_dcutp1 = dbeta_da;
         ret2.dA_dcutp1 = -dA1_da;
         ret2.dA_dcutp2 = -dA1_db;
 

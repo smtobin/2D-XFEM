@@ -76,6 +76,10 @@ struct ElementFragmentAndAreaGradients
 {
     bool has_node;  // whether or not the fragment has the node we care about
     TriangleElementFragment frag;   // the element fragment
+    Real alpha;
+    Real beta;
+    Vec2r dalpha_dcutp1;
+    Vec2r dbeta_dcutp1;
     Vec2r dA_dcutp1;    // gradient of fragment area wrt the first cut node
     Vec2r dA_dcutp2;    // gradient of fragment area wrt the second cut node
 };

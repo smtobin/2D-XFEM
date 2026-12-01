@@ -28,7 +28,6 @@ gtsam::Vector NeoHookeanNodeForceFactor::unwhitenedError(
 {
     ForceAndJacobians fj = _mesh->nodeInternalForceAndJacobians(_n_idx, x);
     gtsam::Vector2 residual = fj.force - _external_force;
-    std::cout << "Residual: " << residual.transpose() << std::endl;
 
     // if (H)
     // {
