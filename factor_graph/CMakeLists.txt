@@ -31,6 +31,9 @@ endif()
 add_executable(Run main.cpp visualization.cpp solver.cpp mesh.cpp NeoHookeanNodeForceFactor.cpp)
 target_link_libraries(Run Eigen3::Eigen ${VTK_LIBRARIES} gtsam)
 
+add_executable(TestNeoHookeanNodeForceFactor test_neo_hookean_node_force_factor.cpp mesh.cpp NeoHookeanNodeForceFactor.cpp)
+target_link_libraries(TestNeoHookeanNodeForceFactor Eigen3::Eigen ${VTK_LIBRARIES} gtsam)
+
 vtk_module_autoinit(
   TARGETS Run
   MODULES ${VTK_LIBRARIES}

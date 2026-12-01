@@ -27,6 +27,9 @@ private:
     /** External nodal forces */
     std::vector<Vec2r> _external_forces;
 
+    /** Whether a given node is fixed */
+    std::vector<uint8_t> _is_node_fixed;
+
     /** Store node force factors so that we can update them */
     std::vector<std::shared_ptr<NeoHookeanNodeForceFactor>> _node_force_factors;
     

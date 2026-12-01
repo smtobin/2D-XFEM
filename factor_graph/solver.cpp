@@ -7,21 +7,30 @@
 Solver::Solver(const Mesh* mesh)
     : _mesh(mesh)
     , _external_forces(mesh->initialNodes().size(), Vec2r::Zero())
+    , _is_node_fixed(mesh->initialNodes().size(), false)
 {
 
 }
 
 void Solver::setNodeFixed(unsigned n_idx)
 {
+    if (_is_node_fixed[n_idx])
+        return;
+
     const std::vector<Vec2r>& nodes = _mesh->initialNodes();
+    _is_node_fixed[n_idx] = true;
 
     gtsam::Key key = gtsam::Symbol('n', n_idx);
     auto fixed_prior_noise = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e-5, 1e-5));
     _graph.addPrior(key, nodes[n_idx], fixed_prior_noise);
 
+    /** 
+     * TODO: (12/1/26)
+     */
     // I don't think this is justified, but for horizontal cuts I think it's fine
     gtsam::Key phantom_key = gtsam::Symbol('n', n_idx + _mesh->numNormalNodes());
     _graph.addPrior(phantom_key, nodes[n_idx + _mesh->numNormalNodes()], fixed_prior_noise);
+    _is_node_fixed[n_idx + _mesh->numNormalNodes()] = true;
 }
 
 void Solver::setNodeExternalForce(unsigned n_idx, const Vec2r& f)
@@ -54,6 +63,11 @@ void Solver::buildGraph()
 
     for (unsigned i = 0; i < nodes.size(); i++)
     {
+        // don't add a force equilibrium factor if the node is fixed
+        // internal force not 0 on Dirichlet boundary
+        if (_is_node_fixed[i])
+            continue;
+
         std::vector<gtsam::Key> keys;
         for (unsigned j = 0; j < adjacent_nodes[i].size(); j++)
         {
@@ -96,5 +110,5 @@ void Solver::solve()
     gtsam::GaussNewtonOptimizer optimizer(_graph, _values, parameters);
 
     _solved_values = optimizer.optimize();
-    _solved_values.print("Final Result:\n");
+    // _solved_values.print("Final Result:\n");
 }

@@ -199,16 +199,19 @@ ForceAndJacobians Mesh::nodeInternalForceAndJacobians(unsigned n_idx, const gtsa
                 }
 
                 // calculate Jacobians wrt cut parameters
+                // std::cout << "dA_dcutp1: " << frag_w_grads.dA_dcutp1.transpose() << std::endl;
+                // std::cout << "dA_dcutp2: " << frag_w_grads.dA_dcutp2.transpose() << std::endl;
+                // std::cout << "local force: " << local_force.transpose() << std::endl;
                 Jacobian2 jac_cutp1;
                 jac_cutp1.v1 = gtsam::Symbol('n', n_idx);
                 jac_cutp1.v2 = gtsam::Symbol('c', 0);
-                jac_cutp1.J = local_force/frag.A0 * frag_w_grads.dA_dcutp1.transpose();
+                jac_cutp1.J = Mat2r::Zero();//local_force/frag.A0 * frag_w_grads.dA_dcutp1.transpose();
                 ret.jacobians.push_back(jac_cutp1);
 
                 Jacobian2 jac_cutp2;
                 jac_cutp2.v1 = gtsam::Symbol('n', n_idx);
                 jac_cutp2.v2 = gtsam::Symbol('c', 1);
-                jac_cutp2.J = local_force/frag.A0 * frag_w_grads.dA_dcutp2.transpose();
+                jac_cutp2.J = Mat2r::Zero();//local_force/frag.A0 * frag_w_grads.dA_dcutp2.transpose();
                 ret.jacobians.push_back(jac_cutp2);
             }
         }
@@ -337,7 +340,7 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
         // helper function that returns the "skew" 1x2 matrix
         auto skew2 = [](const Vec2r& v)
         {
-            return Vec2r(-v[1], v[0]).transpose();
+            return Vec2r(-v[1], v[0]);
         };
         
         // interpolation parameters in terms of edge LA (alpha) and edge LB (beta)
@@ -375,7 +378,7 @@ std::vector<ElementFragmentAndAreaGradients> Mesh::_elementFragmentWithNode(unsi
             {
                 unsigned orig = elem.nodes[v];
                 unsigned phant = _initial_num_nodes + orig;
-                bool v_pos = sd[orig] > 0;
+                bool v_pos = sd[v] > 0;
                 // if vertex i in the element is on the same side of the cut, use the original node
                 // otherwise, use the phantom node instead of the original node
                 frag.nodes[v] = (v_pos == side_pos) ? orig : phant;    // creates a phantom if not created already
@@ -420,11 +423,13 @@ MatXr Mesh::assembleStiffnessMatrix(const gtsam::Values& values) const
     MatXr K = MatXr::Zero(_initial_nodes.size()*2, _initial_nodes.size()*2);
     for (unsigned e_idx = 0; e_idx < _elements.size(); e_idx++)
     {
+        std::cout << "\nElement " << e_idx << std::endl;
         std::vector<ElementFragmentAndAreaGradients> frags_w_grads = _elementFragmentWithNode(0, e_idx, values);
         for (const auto& frag_w_grads : frags_w_grads)
         {
             const auto& frag = frag_w_grads.frag;
             Mat6r Ke = _elementFragmentStiffnessMatrix(_elements[e_idx], frag, values);
+            std::cout << "Ke:\n" << Ke << std::endl;
             for (unsigned i = 0; i < 3; i++)
             {
                 for (unsigned j = 0; j < 3; j++)

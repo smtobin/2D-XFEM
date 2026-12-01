@@ -24,11 +24,9 @@ int main()
     Real mu = E / (2*(1+nu));
 
     // create mesh
-    unsigned elems_per_side = 2;
+    unsigned elems_per_side = 3;
     Mesh mesh(1, elems_per_side, lambda, mu);
     unsigned topright = mesh.numNormalNodes() - 1;
-
-    std::cout << "Num 'normal' nodes: " << mesh.numNormalNodes() << std::endl;
 
     Solver solver(&mesh);
 
@@ -38,7 +36,7 @@ int main()
         solver.setNodeFixed(i); 
     }
 
-    solver.setNodeExternalForce(topright, Vec2r(0,10));
+    solver.setNodeExternalForce(topright, Vec2r(0,1));
 
     solver.buildGraph();
 
