@@ -124,6 +124,7 @@ public:
     unsigned numNormalNodes() const { return _initial_num_nodes; }
     const std::vector<Vec2r>& initialNodes() const { return _initial_nodes; }
     const std::vector<std::vector<unsigned>>& adjacentNodes() const { return _adjacent_nodes; }
+    const std::vector<TriangleElement>& elements() const { return _elements; }
 
     /** Assembles global stiffness matrix */
     MatXr assembleStiffnessMatrix(const gtsam::Values& values) const;
@@ -134,6 +135,11 @@ public:
     /** Computes internal force for a given node. */
     ForceAndJacobians nodeInternalForceAndJacobians(unsigned n_idx, const gtsam::Values& values) const;
 
+    /** Helper function for determining element fragments that affect the specified node, and the gradients of the fragment areas.
+     * Can also be used just to get the fragments for a given element.
+     */
+    std::vector<ElementFragmentAndAreaGradients> _elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const;
+
     /** Prescribes a node to be fixed (i.e. zero displacement) */
     void setNodeFixed(unsigned n_idx) { _nodes_w_displacement_BCs.insert(n_idx); }
 
@@ -142,10 +148,7 @@ private:
     void _createEdgesList();
     void _createAdjacencyStructures();
 
-    /** Helper function for determining element fragments that affect the specified node.
-     * Returns a fragment of the specified element involves the specified node.
-     */
-    ElementFragmentAndAreaGradients _elementFragmentWithNode(unsigned n_idx, unsigned e_idx, const gtsam::Values& values) const;
+    
 
     /** Helper funciton that computes internal force for an element fragment */
     Vec6r _elementFragmentInternalForce(const TriangleElement& elem, const TriangleElementFragment& frag, const gtsam::Values& values) const;

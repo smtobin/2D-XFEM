@@ -27,6 +27,9 @@ public:
     /** Initialize the solver with a mesh. */
     Solver(const Mesh* mesh);
 
+    /** Expose the internal values. */
+    const gtsam::Values& values() const { return _values; }
+
     /** Sets the node "fixed" by adding a large prior with its current position */
     void setNodeFixed(unsigned n_idx);
 

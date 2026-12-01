@@ -10,6 +10,7 @@
 
 #include "mesh.hpp"
 #include "solver.hpp"
+#include "visualization.hpp"
 
 using namespace std;
 using namespace gtsam;
@@ -36,4 +37,9 @@ int main()
     }
 
     solver.solve();
+
+    std::vector<const Mesh*> meshes = {&mesh};
+    std::vector<std::string> mesh_names = {"Mesh"};
+    Visualization viz(meshes, mesh_names, solver.values());
+    viz.show();
 }
