@@ -18,7 +18,7 @@ private:
     const Mesh* _mesh;
 
     /** A key -> key index map. Useful for putting the Jacobian blocks in the right place. */
-    std::unordered_map<unsigned, unsigned> _key_to_index;
+    std::unordered_map<gtsam::Key, unsigned> _key_to_index;
 
     /** Applied external force */
     Vec2r _external_force;
