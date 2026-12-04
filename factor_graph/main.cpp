@@ -24,7 +24,7 @@ int main()
     Real mu = E / (2*(1+nu));
 
     // create mesh
-    unsigned elems_per_side = 3;
+    unsigned elems_per_side = 5;
     Mesh mesh(1, elems_per_side, lambda, mu);
     unsigned topright = mesh.numNormalNodes() - 1;
 

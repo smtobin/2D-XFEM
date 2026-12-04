@@ -59,10 +59,10 @@ void Solver::solve()
         // solve
         VecXr y = Kscaled.ldlt().solve(bscaled);
 
-        Real rcond_K = K.ldlt().rcond();
-        Real rcond_Kscaled = Kscaled.ldlt().rcond();
-        std::cout << "K rcond: " << rcond_K << std::endl;
-        std::cout << "Kscaled rcond: " << rcond_Kscaled << std::endl;
+        // Real rcond_K = K.ldlt().rcond();
+        // Real rcond_Kscaled = Kscaled.ldlt().rcond();
+        // std::cout << "K rcond: " << rcond_K << std::endl;
+        // std::cout << "Kscaled rcond: " << rcond_Kscaled << std::endl;
 
         // Transform solution back
         VecXr dx = d.asDiagonal() * y;

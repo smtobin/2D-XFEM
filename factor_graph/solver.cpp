@@ -1,6 +1,7 @@
 #include "solver.hpp"
 
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 
 #include <vector>
 
@@ -48,10 +49,10 @@ void Solver::buildGraph()
     // add values for cut parameters
     gtsam::Key cut_key1 = gtsam::Symbol('c', 0);
     gtsam::Key cut_key2 = gtsam::Symbol('c', 1);
-    _values.insert(cut_key1, Vec2r(-2, 0.85));
-    _values.insert(cut_key2, Vec2r(2, 0.45));
+    _values.insert(cut_key1, Vec2r(-1.01, 0.9));
+    _values.insert(cut_key2, Vec2r(1.01, 0.9));
 
-    auto cut_prior_noise = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e3, 1e3));
+    auto cut_prior_noise = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e-3, 1e3));
     _graph.addPrior(cut_key1, _values.at<Vec2r>(cut_key1), cut_prior_noise);
     _graph.addPrior(cut_key2, _values.at<Vec2r>(cut_key2), cut_prior_noise);
 
@@ -59,7 +60,7 @@ void Solver::buildGraph()
     const std::vector<Vec2r>& nodes = _mesh->initialNodes();
     const std::vector<std::vector<unsigned>>& adjacent_nodes = _mesh->adjacentNodes();
 
-    auto model = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(0.01, 0.01));
+    auto model = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e-2, 1e-2));
 
     for (unsigned i = 0; i < nodes.size(); i++)
     {
@@ -90,7 +91,7 @@ void Solver::buildGraph()
     }
 
     // add weak prior for all phantom nodes
-    auto phantom_prior_noise = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e3, 1e3));
+    auto phantom_prior_noise = gtsam::noiseModel::Diagonal::Sigmas(Vec2r(1e9, 1e9));
     for (unsigned i = _mesh->numNormalNodes(); i < nodes.size(); i++)
     {
         gtsam::Key key = gtsam::Symbol('n', i);
@@ -102,13 +103,33 @@ void Solver::buildGraph()
 void Solver::solve()
 {
     gtsam::GaussNewtonParams parameters;
-    // Stop iterating once the change in error between steps is less than this value
-    parameters.relativeErrorTol = 1e-5;
-    // Do not perform more than N iteration steps
-    parameters.maxIterations = 100;
-    // Create the optimizer ...
+    parameters.relativeErrorTol = 1e-10;
+    parameters.maxIterations = 1000;
     gtsam::GaussNewtonOptimizer optimizer(_graph, _values, parameters);
-
     _solved_values = optimizer.optimize();
-    // _solved_values.print("Final Result:\n");
+
+    // gtsam::LevenbergMarquardtParams parameters;
+    // parameters.maxIterations = 2000;
+    // parameters.relativeErrorTol = 1e-8;
+    // parameters.absoluteErrorTol = 1e-8;
+    // gtsam::LevenbergMarquardtOptimizer optimizer(_graph, _values, parameters);
+
+    // gtsam::LevenbergMarquardtParams params;
+    // params.setVerbosityLM("SUMMARY");
+    // params.setMaxIterations(100);
+    // params.setRelativeErrorTol(1e-8);
+    // params.setAbsoluteErrorTol(1e-8);
+    // params.lambdaInitial = 1e-5;
+    // params.lambdaFactor = 10.0;
+
+    // gtsam::LevenbergMarquardtParams params = gtsam::LevenbergMarquardtParams::CeresDefaults();
+    // params.setVerbosityLM("TRYLAMBDA");
+    // params.maxIterations = 100;
+
+    // gtsam::LevenbergMarquardtOptimizer optimizer(
+    //     _graph, _values, params);
+
+    // _solved_values = optimizer.optimize();
+    
+    std::cout << "Final cut parameters: p1=" << _solved_values.at<Vec2r>(gtsam::Symbol('c',0)).transpose() << ", p2=" << _solved_values.at<Vec2r>(gtsam::Symbol('c',1)).transpose() << std::endl;
 }
